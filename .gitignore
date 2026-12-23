@@ -1,0 +1,12 @@
+
+.terraform/
+*.tfstate
+*.tfstate.*
+*.tfplan
+*.tfvars
+*.tfvars.json
+*.pem
+.env
+crash.log
+crash.*.log
+terraform-source.zip
