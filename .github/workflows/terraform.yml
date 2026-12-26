@@ -2,8 +2,7 @@ name: Terraform AWS CI/CD
 
 on:
   push:
-    branches:
-      - main
+    branches: [main]
     paths:
       - "**.tf"
       - ".terraform.lock.hcl"
@@ -14,7 +13,7 @@ on:
       action:
         description: "Terraform operation"
         required: true
-        default: "plan"
+        default: plan
         type: choice
         options:
           - plan
@@ -34,66 +33,14 @@ jobs:
     runs-on: ubuntu-latest
 
     steps:
-      - name: Checkout source code
+      - name: Checkout
         uses: actions/checkout@v4
 
-      - name: Debug GitHub Identity
-        run: |
-          echo "Repository: $GITHUB_REPOSITORY"
-          echo "Branch: $GITHUB_REF"
-          echo "Event: $GITHUB_EVENT_NAME"
-          echo "Actor: $GITHUB_ACTOR"
-
-      - name: Verify Role Configuration
-        env:
-          AWS_ROLE_ARN: ${{ vars.AWS_ROLE_ARN }}
-        run: |
-          if [ -z "$AWS_ROLE_ARN" ]; then
-            echo "ERROR: AWS_ROLE_ARN is missing"
-            exit 1
-          fi
-          echo "AWS_ROLE_ARN is configured"
-
-      - name: Debug OIDC Claims
-        run: |
-          python3 - <<'PY'
-          import os
-          import json
-          import base64
-          import urllib.request
-
-          url = os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]
-          url += "&audience=sts.amazonaws.com"
-
-          request = urllib.request.Request(
-              url,
-              headers={
-                  "Authorization": "Bearer " +
-                  os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]
-              }
-          )
-
-          with urllib.request.urlopen(request) as response:
-              token = json.load(response)["value"]
-
-          payload = token.split(".")[1]
-          payload += "=" * (-len(payload) % 4)
-          claims = json.loads(base64.urlsafe_b64decode(payload))
-
-          for key in ["iss", "aud", "sub", "repository", "ref"]:
-              print(f"{key}: {claims.get(key)}")
-          PY
-
-      - name: Configure AWS credentials
+      - name: Configure AWS Credentials
         uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
-          audience: sts.amazonaws.com
-          disable-retry: true
-
-      - name: Verify AWS Identity
-        run: aws sts get-caller-identity
 
       - name: Setup Terraform
         uses: hashicorp/setup-terraform@v3
@@ -103,22 +50,19 @@ jobs:
       - name: Terraform Init
         run: terraform init -input=false
 
-      - name: Terraform Format Check
-        run: terraform fmt -check -recursive
-
-      - name: Terraform Validate
-        run: terraform validate
+      - name: Terraform Format and Validate
+        run: |
+          terraform fmt -check -recursive
+          terraform validate
 
       - name: Terraform Plan
-        if: github.event.inputs.action != 'destroy'
+        if: inputs.action != 'destroy'
         run: terraform plan -input=false -out=tfplan
 
       - name: Terraform Apply
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'apply'
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
         run: terraform apply -input=false tfplan
 
       - name: Terraform Destroy
-        if: github.event_name == 'workflow_dispatch' && github.event.inputs.action == 'destroy'
-        run: |
-          terraform plan -destroy -input=false -out=destroy.tfplan
-          terraform apply -input=false destroy.tfplan
+        if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
+        run: terraform destroy -input=false -auto-approve
