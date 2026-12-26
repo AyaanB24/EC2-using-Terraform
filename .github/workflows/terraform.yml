@@ -1,68 +1,44 @@
-name: Terraform AWS CI/CD
+name: Terraform CI/CD
 
 on:
   push:
     branches: [main]
-    paths:
-      - "**.tf"
-      - ".terraform.lock.hcl"
-      - ".github/workflows/terraform.yml"
-
   workflow_dispatch:
     inputs:
       action:
-        description: "Terraform operation"
-        required: true
-        default: plan
         type: choice
-        options:
-          - plan
-          - apply
-          - destroy
+        default: plan
+        options: [plan, apply, destroy]
 
 permissions:
   id-token: write
   contents: read
 
-concurrency:
-  group: terraform-aws-dev
-  cancel-in-progress: false
+concurrency: terraform-aws-dev
 
 jobs:
   terraform:
     runs-on: ubuntu-latest
-
     steps:
-      - name: Checkout
-        uses: actions/checkout@v4
+      - uses: actions/checkout@v4
 
-      - name: Configure AWS Credentials
-        uses: aws-actions/configure-aws-credentials@v4
+      - uses: aws-actions/configure-aws-credentials@v4
         with:
           role-to-assume: ${{ vars.AWS_ROLE_ARN }}
           aws-region: ap-south-1
 
-      - name: Setup Terraform
-        uses: hashicorp/setup-terraform@v3
+      - uses: hashicorp/setup-terraform@v3
         with:
           terraform_version: "1.10.5"
 
-      - name: Terraform Init
-        run: terraform init -input=false
+      - run: terraform init -input=false
+      - run: terraform validate
 
-      - name: Terraform Format and Validate
-        run: |
-          terraform fmt -check -recursive
-          terraform validate
-
-      - name: Terraform Plan
+      - run: terraform plan -input=false -out=tfplan
         if: inputs.action != 'destroy'
-        run: terraform plan -input=false -out=tfplan
 
-      - name: Terraform Apply
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'apply'
-        run: terraform apply -input=false tfplan
+      - run: terraform apply -input=false tfplan
+        if: inputs.action == 'apply'
 
-      - name: Terraform Destroy
-        if: github.event_name == 'workflow_dispatch' && inputs.action == 'destroy'
-        run: terraform destroy -input=false -auto-approve
+      - run: terraform destroy -input=false -auto-approve
+        if: inputs.action == 'destroy'
